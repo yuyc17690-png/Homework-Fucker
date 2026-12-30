@@ -1,4 +1,4 @@
-# Homework Fucker · V2
+# Homework Fucker 
 
 把授权手稿和目标文字交给视觉 Agent，先提取真实词块和书写特征，再训练补字与修复模型，最后排成带横线的 PNG 和 PDF。
 
