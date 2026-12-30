@@ -1,14 +1,65 @@
 # Homework Fucker
 
-**从几页笔记里，能学到一个人怎样写字？**
+**给模型看过「清、河、日、林」，再让它试写「春、風、山、水」。它学到了多少？**
 
-HomeworkFucker-handwriting 帮你找出同一个字的不同写法，比较相邻字的间距，再用两个小型神经网络试验笔画修复与字形调整。可以先让 Agent 分析笔记，也可以用自己的数据在本地训练。
+![未见字实验。左边为训练样本和独立的结构图，绿色为网络预测，右侧是未用于训练的目标字形](docs/overview.png)
 
-[下载项目](https://github.com/yuyc17690-png/Homework-Fucker/archive/refs/heads/main.zip)　·　[第一次使用](#第一次使用)　·　[看实验结果](#看实验结果)　·　[训练指南](skills/homeworkfucker-handwriting/references/experiments.md)　·　[English](#english)
+**先看绿色，再看最右边。** 绿色是模型实际输出。最右边是事先留出的答案，训练和选模型时都没用过。第二列提供新字怎么写的基本结构，模型要学的是怎样把它调整得更像样本中的写法。
 
-![AI 生成的封面插图，钢笔在横线纸上写下 Practice makes progress](docs/pen.jpg)
+[下载项目](https://github.com/yuyc17690-png/Homework-Fucker/archive/refs/heads/main.zip) · [中文对照](#中文对照) · [英文对照](#英文对照) · [第一次使用](#第一次使用) · [训练指南](skills/homeworkfucker-handwriting/references/experiments.md) · [English](#english)
 
-<sub>封面为 AI 生成的场景示意。下方实验图来自仓库里的训练脚本。</sub>
+## Skill 怎样驱动神经网络学习
+
+**HomeworkFucker-handwriting** 是一套给 Agent 执行的工作流程。Agent 按 [SKILL.md](skills/homeworkfucker-handwriting/SKILL.md) 整理样本、调用 [PyTorch 训练脚本](skills/homeworkfucker-handwriting/scripts/train.py)，再检查输出。单独加载 Skill 不会启动训练。
+
+1. **先把答案收起来。** 从同一人的笔记中保留完整行，切出能确认的单字，记录字和来源。按来源与字分组，测试字不进入训练、参考库或验证集。这里用公开手写字体代替个人原稿，中英文各训练一个网络。
+2. **用见过的字教模型。** 例如给它另一套字体的「清」和目标写法的「清」。内容分支读取结构，风格分支把前 12 个训练字的特征取平均。网络给 48 × 48 网格上的每个位置预测横向、纵向位移，按位移重新采样。
+3. **根据误差更新权重。** 训练脚本在三个尺度比较预测和目标的墨迹重合程度，同时限制过大或不平滑的位移。每隔 50 步用验证字选模型，测试字不参与选择。
+4. **换一个没学过的字。** 输入另一套字体的「風」，沿用训练参考和选好的权重，得出绿色预测。最后才拿出目标字体的「風」核对。脚本另有 `repair` 网络处理缺损，本次新字实验只用 `shape`。
+
+## 中文对照
+
+![8 个汉字逐列对照，依次为训练参考、输入结构、模型预测和留出目标](docs/han.png)
+
+**看「風」的外框和「月」的横画。** 「風」的右侧开始向外伸展，里面仍保留了不少输入字形的细节。「月」的两横弯曲，左上角有粘连，即使像素重合度提高了 0.013，也不适合直接采用。
+
+## 英文对照
+
+![note 和 sky 的七个字母分别预测，o 更倾斜，t 的下钩仍未学到](docs/latin.png)
+
+**看 o 的倾斜和 t 的收笔。** 原本直立的 o 开始右倾，接近目标的椭圆形。t 底部仍然缺少目标写法的弯钩。这里的 note 和 sky 是逐字母预测后按顺序排列，未学习真实单词的间距或连笔。
+
+| 独立实验 | 训练 / 验证 / 测试 | 选中步数 | 平均墨迹 IoU，输入 → 预测 | 提高 | 退步 |
+| --- | --- | ---: | --- | --- | --- |
+| 汉字 | 60 / 5 / 8 | 450 | 0.159 → 0.207 | 6 个 | 春、光 |
+| 英文小写 | 16 / 3 / 7 | 50 | 0.304 → 0.382 | 5 个 | t、k |
+
+IoU 衡量两张图中墨迹重合的比例。图底部数字是预测与输入相比的变化量。所有测试字都已展示。每组只训练一种目标风格，参考向量固定，单凭这次结果无法分辨风格来自参考分支还是网络权重，也无法证明模型能直接模仿新的书写者。
+
+<details>
+<summary>复现实验 · 字体来源、运行命令和输出</summary>
+
+按下方本地训练步骤安装基础依赖。中文示例额外使用 fonttools，在内存中移除影响渲染的 TrueType 提示指令。自行下载以下字体，按命令中的文件名保存或改成实际路径。
+
+- 中文结构用[霞鹜文楷 Regular](https://github.com/lxgw/LxgwWenKai)，目标用[辰宇落雁体 2.0 Thin](https://github.com/Chenyu-otf/chenyuluoyan_thin/tree/6e36815b0bec9f4f948298698d00b27a5f0b65c1)。
+- 英文结构用 [Patrick Hand Regular](https://github.com/google/fonts/tree/main/ofl/patrickhand)，目标用 [Caveat 可变字体](https://github.com/google/fonts/tree/main/ofl/caveat) 默认字重。
+
+```sh
+python -m pip install fonttools
+python docs/holdout.py zh wen.ttf cn.ttf runs/zh
+python docs/holdout.py en guide.ttf target.ttf runs/en
+```
+
+[实验脚本](docs/holdout.py) 固定字表、随机种子 744 和 500 次更新。每次指定新的输出目录。查看各自的 `samples.csv` 和 `run/test.png`（每行从左到右为输入、预测、目标），用 `run/test.csv` 复核逐字分数。首页图将相同数据按列放大并用绿色标识预测。字体版本、运行环境和设备会影响结果。本次使用 CUDA，字体文件的 SHA-256 如下。
+
+```text
+wen.ttf  9fe0868ce1910bfab748506c4d01015f257a1bcbc4ef08658b1744a6548ddc90
+cn.ttf  1289e42a6d1ec995d0cb23aee89efc69fc95749fbd54a610057a3e992dc453db
+guide.ttf  0f173b3e6cb6d1af25babf7f0057c5ac4ee11f9992b0469bb817e967ef4ad0fc
+target.ttf  0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988
+```
+
+</details>
 
 ## 第一次使用
 
@@ -27,7 +78,7 @@ HomeworkFucker-handwriting 帮你找出同一个字的不同写法，比较相�
 
 例如，试写「我们一起学习，我们一起进步」时，可以先对照两处「我们」。观察「我」的斜钩和「们」的间距是否自然变化，再看整行有没有忽粗忽细、上下错位或混入印刷字。
 
-## 看实验结果
+## 补充实验 · 笔画修复
 
 每张图有两个留出的测试样本。**从左到右依次看输入、模型预测、目标。** 先看中间一列改了哪里，再对照最右列判断改得好不好。
 
@@ -79,4 +130,4 @@ python skills/homeworkfucker-handwriting/scripts/train.py samples.csv runs/s1 --
 
 **HomeworkFucker-handwriting** is a portable Agent Skill for studying handwriting from a few authorized samples. Load the [skill folder](skills/homeworkfucker-handwriting) in your agent or ask it to read [SKILL.md](skills/homeworkfucker-handwriting/SKILL.md). Start with a full line so the agent can inspect spacing, repeated letters and uncertain cuts.
 
-For local training, install the requirements and run `python smoke.py` from the repository root. The two PyTorch baselines repair damaged strokes and deform independent glyph guides. The examples above show synthetic inputs, predictions and targets from left to right. No private notes or trained weights are included.
+For local training, install the requirements and run `python smoke.py` from the repository root. The two PyTorch baselines repair damaged strokes and deform independent glyph guides. The cover shows training examples, an independent guide, the prediction in green and the held-out target. Chinese and English models were trained separately on public handwriting fonts. The detailed panels show every test glyph, including regressions. The final repair examples use synthetic strokes. No private notes or trained weights are included.
