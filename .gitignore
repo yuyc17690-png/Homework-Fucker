@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+.env*
+runs/
+data/
+*.pt
+*.pth
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.pdf
