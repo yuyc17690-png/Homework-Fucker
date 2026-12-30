@@ -62,7 +62,7 @@ def main():
                         raise ValueError(f"Missing glyph {char}")
                     image.save(args.out / name)
                 writer.writerow([args.language, char, ord(char), filenames[1], split, filenames[0]])
-    train = Path(__file__).resolve().parents[1] / "skills/homeworkfucker-handwriting/scripts/train.py"
+    train = Path(__file__).resolve().parents[1] / "skills/homeworkfucker-handwriting-skill/scripts/train.py"
     subprocess.run([sys.executable, str(train), str(manifest), str(args.out / "run"),
                     "--task", "shape", "--steps", "500", "--seed", "744"], check=True)
 

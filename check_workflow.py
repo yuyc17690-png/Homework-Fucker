@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFont
 
-script = Path(__file__).resolve().parent / "skills/homeworkfucker-handwriting/scripts/writer.py"
+script = Path(__file__).resolve().parent / "skills/homeworkfucker-handwriting-skill/scripts/writer.py"
 font = Path(sys.argv[1]).resolve()
 ImageFont.truetype(str(font), 100)
 with TemporaryDirectory() as tmp:
@@ -23,7 +23,7 @@ with TemporaryDirectory() as tmp:
         lines.append(dict(file=f"{i}.png",box=[30,25,238,85],text=text,
                           cuts=[0,52,104,156,208],baseline=48,split=split))
     sys.path.insert(0,str(script.parent))
-    from profile_v2 import propose
+    from ink_profile import propose
     import numpy as np
     probe=Image.new("L",(300,240),255)
     probe.paste(page,(0,0))
@@ -49,4 +49,23 @@ with TemporaryDirectory() as tmp:
         with Image.open(path) as page:
             assert page.size==(3072,4344)
             page.verify()
-    print("V2 passed")
+    print("Workflow passed")
+
+    isolated = root / "weights"
+    isolated.mkdir()
+    target = root / "line.txt"
+    target.write_text("abcd ab", encoding="utf8")
+    invoke("learn-lines","--input",target,"--steps",350)
+    (project/"line.pt").rename(isolated/"line.pt")
+    assert len(list(isolated.iterdir()))==1
+    generated=root/"generated"
+    subprocess.run([sys.executable,"-B",str(script),"generate",str(isolated),
+                    "--input",str(target),"--out",str(generated)],check=True)
+    report=json.loads((generated/"audit.json").read_text(encoding="utf8"))
+    assert "".join(t["token"] for t in report["tokens"])=="abcdab"
+    assert all("line-decoder" in t["events"] for t in report["tokens"])
+    target.write_text("?",encoding="utf8")
+    failed=subprocess.run([sys.executable,"-B",str(script),"generate",str(isolated),
+                          "--input",str(target),"--out",str(root/"unknown")],capture_output=True)
+    assert failed.returncode and b"No trained token" in failed.stderr
+    print("Isolated decoder and missing-token check passed")

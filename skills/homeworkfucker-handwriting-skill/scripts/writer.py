@@ -1,4 +1,4 @@
-"""V2 local writer: scan, fit, generate and audit. All derived files stay in the user's project."""
+"""Local writer: scan, fit, generate and audit. All derived files stay in the user's project."""
 import argparse
 import json
 import re
@@ -8,7 +8,7 @@ import numpy as np
 import cv2 as cv
 import torch
 from PIL import Image, ImageFont, ImageDraw
-from profile_v2 import prepare, scan, fit, features, Rhythm, describe, crop, load
+from ink_profile import prepare, scan, fit, features, Rhythm, describe, crop, load
 from train import Shape, Repair, render
 
 
@@ -289,31 +289,144 @@ class Writer:
                          "tokens":self.trace},ensure_ascii=False,indent=1),encoding="utf8")
 
 
+class NeuralWriter(Writer):
+    """Share page geometry only. Never open the reference bank in this mode."""
+    def __init__(self, folder, seed):
+        from line_ink import LineInk
+        from collections import deque
+        torch.set_num_threads(3)
+        ck=torch.load(folder/"line.pt",map_location="cpu",weights_only=True)
+        self.chars=ck["chars"]
+        self.choices=ck["choices"]
+        self.net=LineInk(len(self.chars))
+        self.net.load_state_dict(ck["state"])
+        self.net.eval()
+        self.limits=ck["limits"]
+        self.preferred={}
+        self.aux=set(ck["report"]["auxiliary"])
+        self.generated=set()
+        self.tiles=deque()
+        self.rng=np.random.default_rng(seed)
+        self.page={}
+        self.rhythm={}
+        self.repair=None
+        self.bank={}
+        self.trace=[]
+        self.counts=Counter()
+
+    @torch.no_grad()
+    def tokens(self,text):
+        from line_ink import segment,canonical,SUPER,SYMBOLS
+        keys=list(segment(text,self.choices))
+        missing={k for k in keys if not k.isspace() and canonical(k) not in self.choices}
+        if missing:
+            raise ValueError("No trained token for "+repr(sorted(missing))+"; add examples and retrain")
+        seq,variants,blocks=[" "],[0],[]
+        for k in keys:
+            if k.isspace():
+                seq.append(" ")
+                variants.append(0)
+                continue
+            label=canonical(k)
+            options=self.choices[label]
+            variant=self.preferred.get(label,options[self.counts[label]%len(options)]%5)
+            if type(variant)!=int or not 0<=variant<self.limits[label]:
+                raise ValueError("Unknown variant for "+label)
+            if len(label)>1:
+                variant+=5
+            self.counts[label]+=1
+            blocks.append((k,len(seq),variant))
+            seq.extend(label)
+            variants.extend([variant]*len(k))
+        seq.append(" ")
+        variants.append(0)
+        ids=torch.tensor([[self.chars.index(c) for c in seq]])
+        line=self.net(ids,torch.tensor([variants])).sigmoid()[0,0].numpy()
+        for k,i,variant in blocks:
+            g=line[:,32*i:32*(i+len(k))]
+            events=["line-decoder"]
+            if canonical(k) in self.aux:
+                self.generated.add(k)
+                events.append("auxiliary-review")
+            peak=float(np.percentile(g[g>.08],88)) if (g>.08).any() else 0.
+            if peak<.15:
+                raise ValueError("Weak prediction: "+k)
+            if peak<.82:
+                g=g*min(1.8,.91/peak)
+                events.append("low-contrast")
+            a=np.uint8(255*np.clip((g-.025)*1.1,0,1))
+            if len(k)>1:
+                for col in range(len(k)):
+                    region=a[:,col*32:(col+1)*32]
+                    peak=np.percentile(region,96)
+                    if 48<peak<188:
+                        region[:]=np.minimum(255,region.astype(float)*min(1.55,215/peak))
+                        events.append("faint-slot")
+            if (a>70).sum()<5:
+                raise ValueError("Empty prediction: "+k)
+            a,_=crop(a)
+            if a.mean()>97 and min(a.shape)>8 and k not in SYMBOLS:
+                a=cv.addWeighted(a,.77,cv.erode(a,np.ones((3,3),np.uint8)),.23,0)
+                events.append("heavy-slot")
+            self.tiles.append((a,variant,events))
+        return ["@"+k if len(k)>1 else k for k in keys]
+
+    def sample(self,key,scale,trend):
+        from line_ink import SUPER
+        a,v,events=self.tiles.popleft()
+        scale*=3
+        factor=.62 if key in SUPER else .92 if key.isascii() else 1.02
+        dy=-14 if key in SUPER else 12 if key in "，。、,.;；" else 4 if key in "gjpqy" else 0
+        a=resize(a,a.shape[1]*factor*scale,len(a)*factor*scale)
+        if key in "=+−-|()":
+            a=np.pad(a,((0,0),(round(scale),round(scale))))
+        return a,round(len(a)/2+(14-dy)*scale),v,events
+
+
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("action",choices=["scan","fit","train","write"])
+    p.add_argument("action",choices=["scan","fit","train","write","learn-lines","generate"])
     p.add_argument("folder",type=Path)
     p.add_argument("--input",type=Path)
     p.add_argument("--out",type=Path)
     p.add_argument("--guide",type=Path)
+    p.add_argument("--variants",type=Path)
     p.add_argument("--seed",type=int,default=744)
-    p.add_argument("--steps",type=int,default=500)
+    p.add_argument("--steps",type=int,default=None)
     a=p.parse_args()
+    if a.steps is not None and a.steps<1:
+        p.error("Use a positive step count")
     if a.action=="scan":
         if not a.input:
             p.error("scan requires --input")
         scan(a.input,a.folder)
+    elif a.action in ("learn-lines","generate"):
+        from line_ink import fit_line
+        if not a.input:
+            p.error("Supply the target text using --input")
+        lines=read(a.input) if a.input.suffix==".json" else a.input.read_text(encoding="utf-8-sig").splitlines()
+        if a.action=="learn-lines":
+            fit_line(a.folder,lines,a.guide,a.steps or 3200,a.seed)
+        else:
+            if not a.out:
+                p.error("generate requires --out")
+            writer=NeuralWriter(a.folder,a.seed)
+            if a.variants:
+                writer.preferred=read(a.variants)
+                if not isinstance(writer.preferred,dict) or set(writer.preferred)-set(writer.choices):
+                    raise ValueError("Unknown preferred tokens")
+            writer.write(lines,a.out)
     elif a.action=="train":
         import subprocess
         import sys
-        if not a.guide or a.steps<1:
+        if not a.guide:
             p.error("train requires --guide and a positive step count")
         if not (a.folder/"samples.csv").exists():
             prepare(a.folder,a.guide)
         for task in ("repair","shape"):
             subprocess.run([sys.executable,"-B",str(Path(__file__).with_name("train.py")),
                             str(a.folder/"samples.csv"),str(a.folder/task),"--task",task,
-                            "--steps",str(a.steps),"--seed",str(a.seed)],check=True)
+                            "--steps",str(a.steps or 500),"--seed",str(a.seed)],check=True)
         print(fit(a.folder))
     elif a.action=="fit":
         print(fit(a.folder))

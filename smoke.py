@@ -2,7 +2,7 @@ from pathlib import Path
 from PIL import Image,ImageDraw
 import subprocess,sys
 from tempfile import TemporaryDirectory
-trainer=Path(__file__).resolve().parent/'skills/homeworkfucker-handwriting/scripts/train.py'
+trainer=Path(__file__).resolve().parent/'skills/homeworkfucker-handwriting-skill/scripts/train.py'
 with TemporaryDirectory() as tmp:
  p=Path(tmp)
  rows=['writer,label,parent,path,split,guide']
