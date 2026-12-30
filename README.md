@@ -1,4 +1,10 @@
-# Homework Fucker
+# Homework Fucker · V2
+
+把授权手稿和目标文字交给视觉 Agent，先提取真实词块和书写特征，再训练补字与修复模型，最后排成带横线的 PNG 和 PDF。
+
+[直接复制提示词](#第一次使用) · [V2 从照片到整页](skills/homeworkfucker-handwriting/references/v2.md) · [实际执行脚本](skills/homeworkfucker-handwriting/scripts/writer.py)
+
+视觉 Agent 负责转写与核对行框，脚本负责切分、训练和渲染。已见字优先复用原稿，未见字需要独立结构图与训练好的形变权重。下图展示的是补字网络的单字测试。
 
 **给模型看过「清、河、日、林」，再让它试写「春、風、山、水」。它学到了多少？**
 
@@ -70,10 +76,8 @@ target.ttf  0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988
 **3 · 复制这段话**
 
 ```text
-请用 $homeworkfucker-handwriting 分析这些授权笔记。
-先找出同一个字的不同写法，圈出容易误判为断笔的位置。
-把我给的句子分成有原字、需要补字和暂时缺字三类。
-先给一行试排，标出原样保留和推测补写的部分，再判断是否值得训练。
+请用 $homeworkfucker-handwriting 分析这些图片中的字体和字形，学习并模仿这个人的字迹、排版、倾斜度、字号、行距、宽窄、重心、连笔方式和笔画粗细。
+请把我指定的文字写成同风格的手写稿，保持原文和标点，先生成一页 PNG 和 PDF 给我检查。请单独说明哪些字来自模型补写。
 ```
 
 例如，试写「我们一起学习，我们一起进步」时，可以先对照两处「我们」。观察「我」的斜钩和「们」的间距是否自然变化，再看整行有没有忽粗忽细、上下错位或混入印刷字。
@@ -101,6 +105,12 @@ target.ttf  0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988
 
 </details>
 
+## 运行 V2
+
+按 [标注和命令示例](skills/homeworkfucker-handwriting/references/v2.md) 依次运行 `scan`、`train` 和 `write`。只复用已有字时，可以用 `fit` 代替 `train`。每次输出包含高清页图、整本 PDF 和逐词检查记录。建议把样本、裁片和权重放在仓库外。
+
+安装下方依赖后，可在仓库根目录用 `python check_v2.py /path/to/latin.ttf` 验证完整流程，替换为本机支持小写英文字母的字体。测试使用临时生成的几何图形，不包含真实手稿。
+
 ## 在本地训练
 
 先在独立 Python 环境中打开仓库根目录，运行基础检查。默认测试会生成临时数据、短跑两个网络并检查同源样本跨组泄漏。看到 `passed` 说明检查通过，临时数据会自动清理。
@@ -122,7 +132,7 @@ python skills/homeworkfucker-handwriting/scripts/train.py samples.csv runs/r1 --
 python skills/homeworkfucker-handwriting/scripts/train.py samples.csv runs/s1 --task shape --steps 500
 ```
 
-每次换一个新输出目录。先打开 `test.png`，用 `test.csv` 定位退步的样本，再用 `metrics.json` 查看各组均值。脚本优先使用 CUDA，也支持 CPU。整行排版和连笔分析由 Agent 按指南处理，仓库没有整页自动生成器。
+每次换一个新输出目录。先打开 `test.png`，用 `test.csv` 定位退步的样本，再用 `metrics.json` 查看各组均值。脚本优先使用 CUDA，也支持 CPU。V2 的 writer.py 另提供整页输出。原词内部的连笔可以直接保留。跨字抬笔、真实压力以及新词连写仍需单独验证。
 
 > **保护手稿**　只使用获准处理的样本。照片、清单和包含参考张量的 `model.pt` 请保存在公开仓库之外。分享试写图时标明合成部分。
 
@@ -130,4 +140,4 @@ python skills/homeworkfucker-handwriting/scripts/train.py samples.csv runs/s1 --
 
 **HomeworkFucker-handwriting** is a portable Agent Skill for studying handwriting from a few authorized samples. Load the [skill folder](skills/homeworkfucker-handwriting) in your agent or ask it to read [SKILL.md](skills/homeworkfucker-handwriting/SKILL.md). Start with a full line so the agent can inspect spacing, repeated letters and uncertain cuts.
 
-For local training, install the requirements and run `python smoke.py` from the repository root. The two PyTorch baselines repair damaged strokes and deform independent glyph guides. The cover shows training examples, an independent guide, the prediction in green and the held-out target. Chinese and English models were trained separately on public handwriting fonts. The detailed panels show every test glyph, including regressions. The final repair examples use synthetic strokes. No private notes or trained weights are included.
+For full-page output, follow the [V2 workflow](skills/homeworkfucker-handwriting/references/v2.md). A vision agent supplies verified line boxes and text. The renderer exports PNG pages, a PDF and a token audit. For local training, install the requirements and run `python smoke.py` from the repository root. The two PyTorch baselines repair damaged strokes and deform independent glyph guides. The cover shows training examples, an independent guide, the prediction in green and the held-out target. Chinese and English models were trained separately on public handwriting fonts. The detailed panels show every test glyph, including regressions. The final repair examples use synthetic strokes. No private notes or trained weights are included.

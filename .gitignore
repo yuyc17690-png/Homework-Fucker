@@ -10,3 +10,9 @@ data/
 *.jpg
 *.jpeg
 *.pdf
+*.npz
+profile.json
+page.json
+lines.json
+cuts.json
+audit.json

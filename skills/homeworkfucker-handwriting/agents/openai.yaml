@@ -1,4 +1,4 @@
 interface:
-  display_name: "HomeworkFucker-handwriting"
-  short_description: "用少量手写样本学习个人字形、行距与连笔习惯，训练和验证局部修复网络"
-  default_prompt: "请用 $homeworkfucker-handwriting 分析这批手稿，训练适用的模型，并展示留出样本和整行对照。"
+  display_name: "HomeworkFucker-handwriting V2"
+  short_description: "从授权手写样本学习个人字形和排版，训练模型，生成指定内容的手写页面"
+  default_prompt: "请用 $homeworkfucker-handwriting V2 学习这些图片中的字形、重心、连笔、笔画粗细、倾斜和行距，按相同风格生成指定文字的一页手写校样。"
