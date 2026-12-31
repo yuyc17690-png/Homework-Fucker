@@ -296,9 +296,16 @@ class NeuralWriter(Writer):
         from collections import deque
         torch.set_num_threads(3)
         ck=torch.load(folder/"line.pt",map_location="cpu",weights_only=True)
-        self.chars=ck["chars"]
         self.choices=ck["choices"]
-        self.net=LineInk(len(self.chars))
+        self.starts=ck.get("starts")
+        if self.starts:
+            from detail import DetailInk
+            self.net=DetailInk(len(ck["state"]["code.weight"]))
+            self.stroke_width=ck["report"]["stroke_width"]
+            self.scores=ck["report"]["reconstruction"]
+        else:
+            self.chars=ck["chars"]
+            self.net=LineInk(len(self.chars))
         self.net.load_state_dict(ck["state"])
         self.net.eval()
         self.limits=ck["limits"]
@@ -321,6 +328,9 @@ class NeuralWriter(Writer):
         missing={k for k in keys if not k.isspace() and canonical(k) not in self.choices}
         if missing:
             raise ValueError("No trained token for "+repr(sorted(missing))+"; add examples and retrain")
+        if self.starts:
+            from detail import decode
+            return decode(self,keys)
         seq,variants,blocks=[" "],[0],[]
         for k in keys:
             if k.isspace():
@@ -374,6 +384,9 @@ class NeuralWriter(Writer):
     def sample(self,key,scale,trend):
         from line_ink import SUPER
         a,v,events=self.tiles.popleft()
+        if self.starts:
+            from detail import render_detail
+            return render_detail(key, a, v, events, scale, self.stroke_width)
         scale*=3
         factor=.62 if key in SUPER else .92 if key.isascii() else 1.02
         dy=-14 if key in SUPER else 12 if key in "，。、,.;；" else 4 if key in "gjpqy" else 0

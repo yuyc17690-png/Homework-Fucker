@@ -67,7 +67,9 @@ def scan(spec, out):
     keys, arrays, seq, audit = [], {}, [], []
     baselines = defaultdict(list)
     lefts = []
-    def add(k, g):
+    def add(k, g, raw=None):
+        if raw is not None:
+            arrays[f"raw{len(keys)}"] = raw
         arrays[f"g{len(keys)}"] = g
         keys.append(k)
     expanded=[]
@@ -92,7 +94,9 @@ def scan(spec, out):
         # Remove only page-spanning rules. Preserve intersections.
         rule = cv.morphologyEx(a, cv.MORPH_OPEN, np.ones((1,max(12,int(.8*(u-x)))),np.uint8))
         neigh = cv.dilate(cv.subtract(a,rule),np.ones((5,1),np.uint8))
-        a[(rule>0)&(neigh<50)] = 0
+        # A short horizontal stroke can span the entire crop of a single glyph.
+        if len(text.strip()) > 1:
+            a[(rule>0)&(neigh<50)] = 0
         base = r.get("baseline", round(.8*(v-y)))
         pitch = r.get("pitch", v-y)
         if pitch <= 0 or not 0 <= base <= v-y:
@@ -117,16 +121,31 @@ def scan(spec, out):
             cuts.append(u-x)
         if len(cuts)!=len(text)+1 or cuts[0]!=0 or cuts[-1]!=u-x or min(np.diff(cuts))<1:
             raise ValueError("Check cuts against text")
-        for c,l,h in zip(text,cuts,cuts[1:]):
+        spans = r.get("phrases", [])
+        if any(not 0 <= l < h <= len(text) or not 2 <= h-l <= 6 or
+               not all("\u3400" <= c <= "\u9fff" for c in text[l:h]) for l,h in spans):
+            raise ValueError("Check phrase spans against text")
+        # Exclude ambiguous cuts only from neural singles, preserving phrase supervision.
+        excluded = r.get("exclude_singles", [])
+        if any(type(i) is not int or not 0 <= i < len(text) for i in excluded):
+            raise ValueError("Invalid excluded position")
+        for pos,(c,l,h) in enumerate(zip(text,cuts,cuts[1:])):
             if not c.isspace():
-                add(c,norm(l,h))
+                if pos in excluded:
+                    arrays[f"skip{len(keys)}"] = np.uint8(1)
+                add(c,norm(l,h),a[:,l:h])
         import re
+        automatic = set()
         for m in re.finditer(r"\S+",text):
             l,h = m.span()
             if 1<h-l<=16:
-                add("@"+m[0],norm(cuts[l],cuts[h]))
+                automatic.add((l,h))
+                add("@"+m[0],norm(cuts[l],cuts[h]),a[:,cuts[l]:cuts[h]])
                 seq.append([r["file"],m[0],np.diff(cuts[l:h+1]).tolist()])
-        audit.append(dict(file=r["file"],text=text,cuts=cuts,proposed="cuts" not in r,auto_box=r.get("auto_box",False),
+        for l,h in sorted(set(map(tuple,spans))):
+            if (l,h) not in automatic:
+                add("@"+text[l:h],norm(cuts[l],cuts[h]),a[:,cuts[l]:cuts[h]])
+        audit.append(dict(exclude_singles=excluded,phrases=spans,file=r["file"],text=text,cuts=cuts,proposed="cuts" not in r,auto_box=r.get("auto_box",False),
                           baseline=base,split=r.get("split"),pitch=pitch,page_height=page.shape[0],box=r["box"]))
     steps = [float(d) for b in baselines.values() for d in np.diff(sorted(set(b))) if d>0]
     if not keys:

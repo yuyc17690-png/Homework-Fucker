@@ -56,17 +56,25 @@ python docs/line_demo.py "../Caveat[wght].ttf" ../blue-sky
 
 ## 网络架构
 
-项目用 Python 串联视觉 Agent、OpenCV 图像处理和 PyTorch 训练。LineInk 通过字符嵌入和卷积神经网络生成整行墨迹，用 PixelShuffle 逐级提高分辨率，并在两个尺度上比较预测与样本。训练和推理均可在本地运行。
+项目用 Python 串联视觉 Agent、OpenCV 图像处理和 PyTorch 训练。目标文本包含常用汉字时，训练脚本自动选择 [DetailInk](skills/homeworkfucker-handwriting-skill/scripts/detail.py)。纯英文示例继续使用 LineInk，生成脚本可读取旧版 LineInk 权重。训练和推理均可在本地运行。
 
 **个人笔迹存在哪里？** 每位书写者单独训练一份 `line.pt`。它保存网络权重、字符表和候选写法等信息，供生成脚本读取。它无法像 TTF 或 OTF 那样安装到系统字体目录。
+
+### 中文手稿如何保留连写和细笔
+
+给长行中的连写词标出起止位置，单独排除切断笔画的孤字。网络为每份真实写法及其词内位置分配编号，以 64 × 64 的字格学习。排版时参考同一位书写者的笔宽中位数，调节字重后检查笔画是否意外连在一起或断开。可疑位置局部回退，并记入检查记录。
+
+[查看标注和检查示例](skills/homeworkfucker-handwriting-skill/references/workflow.md#中文训练与检查) · [中文回归测试](check_detail.py)
+
+### 英文示例使用的 LineInk
 
 ![字符与写法分别嵌入，投影后沿整行拼接，经过三级卷积上采样输出墨迹概率。训练时与样本比较并用 AdamW 更新参数。](docs/lineink.png)
 
 ### Skill 怎样驱动训练
 
 1. **视觉 Agent 核对原稿。** [SKILL.md](skills/homeworkfucker-handwriting-skill/SKILL.md) 指导 Agent 逐行确认文字和边界。遇到两字共用一笔时，保留整个词，另找清晰单字作参考。运行 [scan](skills/homeworkfucker-handwriting-skill/scripts/writer.py) 后检查切分图，排除横线和邻字残笔。
-2. **训练脚本更换相邻字符。** [learn-lines](skills/homeworkfucker-handwriting-skill/scripts/line_ink.py) 用六个字符位置训练。先学习原有单字和连续词，约三分之一步数后再加入随机重组的单字，让网络同时见到连写和需要留白的情况。
-3. **网络根据墨迹误差调整参数。** 字符编号表示写什么，写法编号区分同一字符或短语的不同样本。网络沿宽度拼接特征，跨字卷积，再用三轮 PixelShuffle 放大。加权二元交叉熵衡量像素误差，两个尺度的 Dice 损失衡量笔画重合度。AdamW 根据梯度更新网络。
+2. **训练脚本更换相邻字符。** [learn-lines](skills/homeworkfucker-handwriting-skill/scripts/line_ink.py) 用六个字符位置训练。DetailInk 从开始就混合完整词和单字组合。LineInk 在约三分之一训练步数后加入随机组合。
+3. **网络根据墨迹误差调整参数。** 两种网络都沿宽度拼接特征，跨字卷积，再用三轮 PixelShuffle 放大。DetailInk 使用加权平方误差、绝对误差和二元交叉熵。LineInk 使用加权二元交叉熵和双尺度 Dice 损失。AdamW 根据梯度更新网络。
 4. **生成脚本试写新句。** `generate` 优先匹配学过的长词，用整行上下文预测墨迹。随后程序处理字距、上标和基线，导出 PNG、PDF 和检查记录。试写时无需重新读取原稿。
 
 > **缺字怎么办？** 默认流程会指出缺少的字符。优先补采后重新训练，也可以明确指定 `--guide` 辅助，辅助字会记入 `line.json`。网络可能记住训练短语。要判断学习效果，请另留几行手稿，训练后对照同一段文字检查字距、重复字和连笔。
@@ -102,6 +110,6 @@ python skills/homeworkfucker-handwriting-skill/scripts/writer.py generate ../per
 
 ## English
 
-Train a separate **LineInk** checkpoint for each writer using authorized notes. A vision agent verifies transcripts and marks samples. PyTorch learns from isolated characters and short phrases. The renderer takes the checkpoint and new text, then exports PNG pages, a PDF and an audit file. Missing symbols require additional samples or an explicit guide.
+Train a separate **DetailInk** (Han text) or **LineInk** checkpoint for each writer using authorized notes. A vision agent verifies transcripts and marks samples. PyTorch learns from isolated characters and short phrases. The renderer takes the checkpoint and new text, then exports PNG pages, a PDF and an audit file. Missing symbols require additional samples or an explicit guide.
 
 The [blue sky demo](docs/line_demo.py) recombines two known words from a public font. The [Chinese and English glyph experiments](docs/experiments.md) test a separate model with independent character guides. No personal samples or weights are included. See the [skill](skills/homeworkfucker-handwriting-skill/SKILL.md) and [workflow](skills/homeworkfucker-handwriting-skill/references/workflow.md) for setup.

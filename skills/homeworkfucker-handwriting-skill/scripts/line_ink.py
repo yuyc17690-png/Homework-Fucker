@@ -81,6 +81,8 @@ def data(folder, text, guide):
     samples = defaultdict(list)
     with np.load(folder/"bank.npz",allow_pickle=False) as bank:
         for i,key in enumerate(bank["keys"]):
+            if f"skip{i}" in bank:
+                continue
             s = str(key)
             if len(s)>1 and s.startswith("@"):
                 s = s[1:]
@@ -88,7 +90,9 @@ def data(folder, text, guide):
                 continue
             if len(s)>1 and any(c in SYMBOLS or c in SUPER for c in s):
                 continue
-            img = clean(bank[f"g{i}"])
+            # Preserve native stroke detail for Han, keep legacy positional crops elsewhere.
+            key = f"raw{i}" if all("\u3400" <= c <= "\u9fff" for c in s) else f"g{i}"
+            img = clean(bank[key] if key in bank else bank[f"g{i}"])
             samples[s].append(img)
     aux = []
     missing = sorted({canonical(k) for k in segment(text,samples) if not k.isspace() and canonical(k) not in samples})
@@ -126,6 +130,9 @@ def fit_line(folder,lines,guide,steps,seed):
     rng=random.Random(seed)
     device="cuda" if torch.cuda.is_available() else "cpu"
     samples,aux=data(folder,content(lines),guide)
+    if any("\u3400" <= c <= "\u9fff" for c in content(lines)):
+        from detail import train_detail
+        return train_detail(folder,samples,aux,steps,seed,device)
     chars=" "+"".join(sorted(set("".join(samples))))
     records, singles, phrases=[],[],[]
     for s,images in samples.items():
