@@ -1,0 +1,113 @@
+# 单字形变与笔画修复实验
+
+[返回整行模型首页](../README.md) · [中文对照](#中文对照) · [英文对照](#英文对照) · [笔画修复](#笔画修复)
+
+以下对照专门展示形变网络，不能代表首页的整行生成效果。
+
+**给模型看过「清、河、日、林」，再让它试写「春、風、山、水」。它学到了多少？**
+
+![未见字实验。左边为训练样本和独立的结构图，绿色为网络预测，右侧是未用于训练的目标字形](./overview.png)
+
+**先看绿色，再看最右边。** 绿色是模型实际输出。最右边是事先留出的答案，训练和选模型时都没用过。第二列提供新字怎么写的基本结构，模型要学的是怎样把它调整得更像样本中的写法。
+
+
+## 结构形变实验如何训练
+
+**HomeworkFucker-handwriting-skill** 是一套给 Agent 执行的工作流程。Agent 按 [SKILL.md](../skills/homeworkfucker-handwriting-skill/SKILL.md) 整理样本、调用 [PyTorch 训练脚本](../skills/homeworkfucker-handwriting-skill/scripts/train.py)，再检查输出。单独加载 Skill 不会启动训练。
+
+1. **先把答案收起来。** 从同一人的笔记中保留完整行，切出能确认的单字，记录字和来源。按来源与字分组，测试字不进入训练、参考库或验证集。这里用公开手写字体代替个人原稿，中英文各训练一个网络。
+2. **用见过的字教模型。** 例如给它另一套字体的「清」和目标写法的「清」。内容分支读取结构，风格分支把前 12 个训练字的特征取平均。网络给 48 × 48 网格上的每个位置预测横向、纵向位移，按位移重新采样。
+3. **根据误差更新权重。** 训练脚本在三个尺度比较预测和目标的墨迹重合程度，同时限制过大或不平滑的位移。每隔 50 步用验证字选模型，测试字不参与选择。
+4. **换一个没学过的字。** 输入另一套字体的「風」，沿用训练参考和选好的权重，得出绿色预测。最后才拿出目标字体的「風」核对。脚本另有 `repair` 网络处理缺损，本节新字实验只用 `shape`。
+
+## 中文对照
+
+![8 个汉字逐列对照，依次为训练参考、输入结构、模型预测和留出目标](./han.png)
+
+**看「風」的外框和「月」的横画。** 「風」的右侧开始向外伸展，里面仍保留了不少输入字形的细节。「月」的两横弯曲，左上角有粘连，即使像素重合度提高了 0.013，也不适合直接采用。
+
+## 英文对照
+
+![note 和 sky 的七个字母分别预测，o 更倾斜，t 的下钩仍未学到](./latin.png)
+
+**看 o 的倾斜和 t 的收笔。** 原本直立的 o 开始右倾，接近目标的椭圆形。t 底部仍然缺少目标写法的弯钩。这里的 note 和 sky 是逐字母预测后按顺序排列，未学习真实单词的间距或连笔。
+
+| 独立实验 | 训练 / 验证 / 测试 | 选中步数 | 平均墨迹 IoU，输入 → 预测 | 提高 | 退步 |
+| --- | --- | ---: | --- | --- | --- |
+| 汉字 | 60 / 5 / 8 | 450 | 0.159 → 0.207 | 6 个 | 春、光 |
+| 英文小写 | 16 / 3 / 7 | 50 | 0.304 → 0.382 | 5 个 | t、k |
+
+IoU 衡量两张图中墨迹重合的比例。图底部数字是预测与输入相比的变化量。所有测试字都已展示。每组只训练一种目标风格，参考向量固定，单凭这次结果无法分辨风格来自参考分支还是网络权重，也无法证明模型能直接模仿新的书写者。
+
+<details>
+<summary>复现实验 · 字体来源、运行命令和输出</summary>
+
+按下方本地训练步骤安装基础依赖。中文示例额外使用 fonttools，在内存中移除影响渲染的 TrueType 提示指令。自行下载以下字体，按命令中的文件名保存或改成实际路径。
+
+- 中文结构用[霞鹜文楷 Regular](https://github.com/lxgw/LxgwWenKai)，目标用[辰宇落雁体 2.0 Thin](https://github.com/Chenyu-otf/chenyuluoyan_thin/tree/6e36815b0bec9f4f948298698d00b27a5f0b65c1)。
+- 英文结构用 [Patrick Hand Regular](https://github.com/google/fonts/tree/main/ofl/patrickhand)，目标用 [Caveat 可变字体](https://github.com/google/fonts/tree/main/ofl/caveat) 默认字重。
+
+```sh
+python -m pip install fonttools
+python docs/holdout.py zh wen.ttf cn.ttf runs/zh
+python docs/holdout.py en guide.ttf target.ttf runs/en
+```
+
+[实验脚本](./holdout.py) 固定字表、随机种子 744 和 500 次更新。每次指定新的输出目录。查看各自的 `samples.csv` 和 `run/test.png`（每行从左到右为输入、预测、目标），用 `run/test.csv` 复核逐字分数。对照图将相同数据按列放大并用绿色标识预测。字体版本、运行环境和设备会影响结果。本次使用 CUDA，字体文件的 SHA-256 如下。
+
+```text
+wen.ttf  9fe0868ce1910bfab748506c4d01015f257a1bcbc4ef08658b1744a6548ddc90
+cn.ttf  1289e42a6d1ec995d0cb23aee89efc69fc95749fbd54a610057a3e992dc453db
+guide.ttf  0f173b3e6cb6d1af25babf7f0057c5ac4ee11f9992b0469bb817e967ef4ad0fc
+target.ttf  0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988
+```
+
+</details>
+
+## 笔画修复
+
+每张图有两个留出的测试样本。**从左到右依次看输入、模型预测、目标。** 先看中间一列改了哪里，再对照最右列判断改得好不好。
+
+| 调整字形 · shape | 修复混合缺损 · repair | 检查干净笔画 · repair |
+| :---: | :---: | :---: |
+| <img src="./shape.png" width="240" alt="两条细折线经过形变后与目标对照"> | <img src="./mixed.png" width="240" alt="混合缺损的折线经修复后仍有残留缺口"> | <img src="./clean.png" width="240" alt="干净折线在修复前后和目标的对照"> |
+| 0.539 → 0.765 | 0.717 → 0.772 | 1.000 → 0.963 |
+| 轮廓更接近目标 | 部分缺口仍在 | 原本正确的像素也被改动 |
+
+数字是两张测试图的平均墨迹交并比（IoU）。越接近 1，墨迹位置重合越多。第三组说明，修复时值得单独保护原本完整的笔画。
+
+<details>
+<summary>实验怎样跑的？还有哪些结果？</summary>
+
+沿用 [smoke.py](../smoke.py) 的 8 张合成折线，训练、验证和测试各用 4、2、2 张。两种任务分别训练 500 步，随机种子 744，使用 CUDA。两个任务均由验证集选中第 500 步，修复阈值为 0.75。上图取自两次运行的 `test.png`，修复图按条件截取对应行。
+
+修复任务的其余两组为局部擦除 0.976 → 0.948，局部增粗 0.923 → 0.930。样本很少，这些数字只展示如何读结果，无法衡量真实手稿上的个人相似度。
+
+要复现实验，可在仓库根目录复制一份 `smoke.py`，将副本中 `'--steps','4'` 的步数改成 `'500'`。在临时目录退出前保存各任务的 `test.png` 与 `metrics.json`。设备与运行环境可能影响结果。
+
+</details>
+
+## 在本地训练
+
+先在独立 Python 环境中打开仓库根目录，运行基础检查。默认测试会生成临时数据、短跑两个网络并检查同源样本跨组泄漏。看到 `passed` 说明检查通过，临时数据会自动清理。
+
+```sh
+python -m pip install -r skills/homeworkfucker-handwriting-skill/requirements.txt
+python smoke.py
+```
+
+再按[清单示例](../skills/homeworkfucker-handwriting-skill/references/experiments.md)制作 UTF-8 CSV。每次只用一位书写者，先按来源分组，再切字并核对标签。训练脚本读取单字裁片，不能直接接收整页照片。
+
+| 你想做什么 | 准备什么 | 选哪个任务 |
+| --- | --- | --- |
+| 检查断笔和局部增粗能否修复 | 干净的字迹裁片，脚本会模拟损伤 | `repair` |
+| 调整已有字形的比例和位置 | 手写裁片与独立绘制的同字结构图 | `shape` |
+
+```sh
+python skills/homeworkfucker-handwriting-skill/scripts/train.py samples.csv runs/r1 --task repair --steps 500
+python skills/homeworkfucker-handwriting-skill/scripts/train.py samples.csv runs/s1 --task shape --steps 500
+```
+
+每次换一个新输出目录。先打开 `test.png`，用 `test.csv` 定位退步的样本，再用 `metrics.json` 查看各组均值。脚本优先使用 CUDA，也支持 CPU。writer.py 另提供整页输出。原词内部的连笔可以直接保留。跨字抬笔、真实压力以及新词连写仍需单独验证。
+
+> **保护手稿**　只使用获准处理的样本。照片、清单和包含参考张量的 `model.pt` 请保存在公开仓库之外。分享试写图时标明合成部分。
