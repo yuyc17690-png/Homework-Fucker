@@ -1,8 +1,10 @@
 # HomeworkFucker-handwriting-skill
 
-**HomeworkFucker 系列 · 从授权手稿学习个人笔迹，用指定文字生成手写页面。**
+**用几张手写照片训练个人笔迹模型，让 AI 用你的书写风格写出指定内容。**
 
-[下载项目](https://github.com/yuyc17690-png/HomeworkFucker-handwriting-skill/archive/refs/heads/main.zip) · [第一次使用](#第一次使用) · [网络架构](#网络架构) · [本地训练](#本地训练) · [中英文实验](docs/experiments.md) · [English](#english)
+HomeworkFucker 系列的这款开源 Skill 适用于 Codex、Claude Code 等能读取技能指令并运行 Python 的 AI Agent。提供同一位书写者的授权笔记和目标文字后，视觉 Agent 会核对字形与排版，调用本地训练脚本，再生成手写页面供你检查。
+
+[下载项目](https://github.com/yuyc17690-png/HomeworkFucker-handwriting-skill/archive/refs/heads/main.zip) · [核心功能](#核心功能) · [第一次使用](#第一次使用) · [网络架构](#网络架构) · [本地训练](#本地训练) · [中英文实验](docs/experiments.md) · [English](#english)
 
 ![训练时校对手稿并提取字词，学习个人模型 line.pt。试写时用模型和新文字生成页面。下方对比 sky、blue 样本和网络输出 blue sky。](docs/workflow.png)
 
@@ -23,6 +25,20 @@ python docs/line_demo.py "../Caveat[wght].ttf" ../blue-sky
 
 </details>
 
+## 核心功能
+
+用固定字体排出「我们一起学习，我们一起进步」，两处「我们」往往一模一样。真实笔记里的「我」却可能有长短不同的斜钩，「们」和下一个字的距离也会变化。这个项目从重复字和连续词中学习这些差异，减少机械重复和生硬的断连。
+
+| 功能 | 具体做法 |
+| --- | --- |
+| 笔迹特征分析 | 结合完整行和局部字形，观察倾斜度、字号、行距、字距、宽窄、重心、连笔方式和笔画粗细。 |
+| 少样本训练 | 提取清晰单字和完整短语，为同一字词保留多种写法，按书写者分别训练并保存模型。 |
+| 整行笔迹生成 | 结合相邻字符预测整行墨迹。样本里同一个字有多种写法时，生成时可从中选择。 |
+| 自动排版与导出 | 按指定文字排版，输出高清 PNG、PDF 和逐词检查记录，方便核对内容与笔迹。 |
+| 字形补全与修复（实验） | 用独立结构图辅助生成缺少样本的字，并测试断笔修复。[查看中英文对照与失败案例](docs/experiments.md) |
+
+**适用场景**包括个人笔记数字化、个性化手写笔记和文创设计。研究者也可以用同一份手稿对比不同样本量下的字形、连笔和间距，开展书写习惯、少样本学习与生成模型实验。
+
 ## 第一次使用
 
 **1 · 加载 Skill**　解压后将 [homeworkfucker-handwriting-skill](skills/homeworkfucker-handwriting-skill) 整个文件夹复制到 Agent 的技能目录，保留原名。支持共享目录的客户端可用 `~/.agents/skills/`。重新加载技能。如果客户端没有技能入口，直接让它读取 [SKILL.md](skills/homeworkfucker-handwriting-skill/SKILL.md) 和相对路径下的参考文件。
@@ -39,6 +55,8 @@ python docs/line_demo.py "../Caveat[wght].ttf" ../blue-sky
 例如，试写「我们一起学习，我们一起进步」时，可以先对照两处「我们」。观察「我」的斜钩和「们」的间距是否自然变化，再看整行有没有忽粗忽细、上下错位或混入印刷字。
 
 ## 网络架构
+
+项目用 Python 串联视觉 Agent、OpenCV 图像处理和 PyTorch 训练。LineInk 通过字符嵌入和卷积神经网络生成整行墨迹，用 PixelShuffle 逐级提高分辨率，并在两个尺度上比较预测与样本。训练和推理均可在本地运行。
 
 **个人笔迹存在哪里？** 每位书写者单独训练一份 `line.pt`。它保存网络权重、字符表和候选写法等信息，供生成脚本读取。它无法像 TTF 或 OTF 那样安装到系统字体目录。
 
